@@ -1,10 +1,13 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/user/shopping-cart-basket/internal/auth"
 	"github.com/user/shopping-cart-basket/internal/model"
 	"github.com/user/shopping-cart-basket/internal/repository"
@@ -18,21 +21,48 @@ type CartHandler struct {
 	service     *service.CartService
 	guestTokens *auth.GuestTokenManager
 	logger      *zap.Logger
+	flags       CartFlags
+	metrics     *CartMetrics
+}
+
+type CartFlags interface {
+	CartSummary(ctx context.Context) (bool, string)
+}
+
+type CartMetrics struct{ duration *prometheus.HistogramVec }
+
+func NewCartMetrics(reg prometheus.Registerer) (*CartMetrics, error) {
+	h := prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "basket_cart_get_duration_seconds", Help: "GET cart handler duration by flag variant and status class."}, []string{"flag_variant", "status_class"})
+	if err := reg.Register(h); err != nil {
+		return nil, err
+	}
+	return &CartMetrics{duration: h}, nil
 }
 
 // NewCartHandler creates a new cart handler
-func NewCartHandler(service *service.CartService, guestTokens *auth.GuestTokenManager, logger *zap.Logger) *CartHandler {
+func NewCartHandler(service *service.CartService, guestTokens *auth.GuestTokenManager, flags CartFlags, metrics *CartMetrics, logger *zap.Logger) *CartHandler {
 	return &CartHandler{
 		service:     service,
 		guestTokens: guestTokens,
 		logger:      logger,
+		flags:       flags,
+		metrics:     metrics,
 	}
 }
 
 // GetCart handles GET /api/v1/cart
 func (h *CartHandler) GetCart(c *gin.Context) {
+	started := time.Now()
+	statusClass := "5xx"
+	variant := "default"
+	defer func() {
+		if h.metrics != nil {
+			h.metrics.duration.WithLabelValues(variant, statusClass).Observe(time.Since(started).Seconds())
+		}
+	}()
 	customerID := getCustomerID(c)
 	if customerID == "" {
+		statusClass = "4xx"
 		response.Unauthorized(c, "Customer ID not found")
 		return
 	}
@@ -47,7 +77,37 @@ func (h *CartHandler) GetCart(c *gin.Context) {
 		return
 	}
 
+	on := false
+	if h.flags != nil {
+		var flagVariant string
+		on, flagVariant = h.flags.CartSummary(c.Request.Context())
+		switch flagVariant {
+		case "on", "off", "other", "default":
+			variant = flagVariant
+		default:
+			variant = "other"
+		}
+		if on {
+			statusClass = "2xx"
+			itemCount := 0
+			for _, item := range cart.Items {
+				itemCount += item.Quantity
+			}
+			response.Success(c, cartWithSummary{CartResponse: *cart.ToResponse(), Summary: cartSummary{ItemCount: itemCount, DistinctItems: len(cart.Items)}})
+			return
+		}
+	}
+	statusClass = "2xx"
 	response.Success(c, cart.ToResponse())
+}
+
+type cartWithSummary struct {
+	model.CartResponse
+	Summary cartSummary `json:"summary"`
+}
+type cartSummary struct {
+	ItemCount     int `json:"itemCount"`
+	DistinctItems int `json:"distinctItems"`
 }
 
 // AddItem handles POST /api/v1/cart/items

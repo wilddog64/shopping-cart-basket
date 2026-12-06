@@ -52,6 +52,9 @@ make coverage
 - OAuth2/OIDC enforcement with Keycloak JWT validation + dev fallback header
 - Prometheus `/metrics` endpoint and health probes
 
+### Feature flags
+The `basket-cart-summary` flag adds item quantity and distinct line counts to `GET /api/v1/cart` when enabled. Configure `FLAGD_HOST` to connect to flagd and `FLAGD_PORT` for its RPC port (default `8013`). An empty `FLAGD_HOST` leaves flags off. `/metrics` exposes `basket_flag_evaluations_total{flag,variant,reason}` and `basket_cart_get_duration_seconds{flag_variant,status_class}`.
+
 ### Technology Stack
 | Category | Technology |
 |----------|------------|

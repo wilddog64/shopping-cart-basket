@@ -47,6 +47,10 @@ type Config struct {
 	// Rate limiting
 	RateLimitRPS   int
 	RateLimitBurst int
+
+	// Feature flags
+	FlagdHost string
+	FlagdPort int
 }
 
 // Load loads configuration from environment variables
@@ -91,7 +95,17 @@ func Load() *Config {
 		// Rate limiting
 		RateLimitRPS:   getEnvAsInt("RATE_LIMIT_RPS", 100),
 		RateLimitBurst: getEnvAsInt("RATE_LIMIT_BURST", 50),
+
+		FlagdHost: getEnv("FLAGD_HOST", ""),
+		FlagdPort: validFlagdPort(getEnvAsInt("FLAGD_PORT", 8013)),
 	}
+}
+
+func validFlagdPort(port int) int {
+	if port < 1 || port > 65535 {
+		return 8013
+	}
+	return port
 }
 
 // RedisAddr returns the Redis address in host:port format

@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/user/shopping-cart-basket/internal/auth"
 	"github.com/user/shopping-cart-basket/internal/config"
 	"github.com/user/shopping-cart-basket/internal/event"
+	"github.com/user/shopping-cart-basket/internal/flags"
 	"github.com/user/shopping-cart-basket/internal/handler"
 	"github.com/user/shopping-cart-basket/internal/repository"
 	"github.com/user/shopping-cart-basket/internal/service"
@@ -77,7 +79,17 @@ func main() {
 	guestTokens := auth.NewGuestTokenManager(guestSecret)
 
 	// Initialize handlers
-	cartHandler := handler.NewCartHandler(cartService, guestTokens, logger)
+	cartFlags, err := flags.New(cfg, prometheus.DefaultRegisterer, logger)
+	if err != nil {
+		logger.Warn("failed to initialize feature flags", zap.Error(err))
+		cartFlags = nil
+	}
+	cartMetrics, err := handler.NewCartMetrics(prometheus.DefaultRegisterer)
+	if err != nil {
+		logger.Warn("failed to initialize cart metrics", zap.Error(err))
+		cartMetrics = nil
+	}
+	cartHandler := handler.NewCartHandler(cartService, guestTokens, cartFlags, cartMetrics, logger)
 	healthHandler := handler.NewHealthHandler(repo.Client(), version)
 
 	// Initialize rate limiter
@@ -128,6 +140,7 @@ func main() {
 	if err := srv.Shutdown(ctx); err != nil {
 		logger.Error("server forced to shutdown", zap.Error(err))
 	}
+	cartFlags.Close()
 
 	// Close publisher
 	if err := publisher.Close(); err != nil {
