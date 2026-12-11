@@ -16,4 +16,4 @@ commonLabels:
 images:
   - name: shopping-cart-basket
     newName: ghcr.io/wilddog64/shopping-cart-basket
-    newTag: sha-73d4965a837c866beb4276f22e77bedd2ab79279
+    newTag: sha-d3a1dd78ae44aed3d9bd82de820ee22ca047a5aa
